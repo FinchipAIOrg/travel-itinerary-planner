@@ -1,0 +1,7 @@
+{
+  "mode": "plan",
+  "destinations": ["Kyoto, Japan", "Reykjavik, Iceland"],
+  "total_days": 5,
+  "pace": "relaxed",
+  "focus": ["nature", "food"]
+}

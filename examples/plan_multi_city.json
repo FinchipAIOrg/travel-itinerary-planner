@@ -1,0 +1,7 @@
+{
+  "mode": "plan",
+  "destinations": ["Tokyo, Japan", "Bangkok, Thailand", "Singapore"],
+  "total_days": 6,
+  "pace": "packed",
+  "focus": ["food", "nightlife"]
+}

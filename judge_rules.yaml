@@ -1,0 +1,84 @@
+skill: travel-itinerary-planner
+skill_version: "0.1.0"
+
+# Machine-checkable acceptance checklist for the travel-itinerary-planner
+# skill. Plain-English constraints the judge verifies against the runner's
+# stdout. This skill is fully offline and zero-key (skill.json
+# permissions.network=false, permissions.filesystem_write=false) — every
+# hard constraint below is satisfiable from examples/*.json with zero
+# network access and byte-for-byte determinism.
+
+hard_constraints:
+  - "Output is a single JSON object with ok=true on success and ok=false on error."
+  - "Every output object carries skill=\"travel-itinerary-planner\" and version=\"0.1.0\"."
+  - "On success the object includes mode=\"plan\" and a data object with trip, days and notes (plus summary)."
+  - "data.trip.total_days, data.trip.destinations, data.trip.pace and data.trip.focus echo the resolved input exactly (pace defaulted to \"balanced\" and focus defaulted to [] when omitted)."
+  - "len(data.days) == data.trip.total_days."
+  - "data.days[i].day is 1-indexed and strictly sequential with no gaps or duplicates across the array."
+  - "Every day object has day, city, data_coverage, stops and transport; data_coverage is exactly \"curated\" or \"generic\"."
+  - "Every stop has name, category, suggested_duration_minutes and best_time; category is one of food/culture_history/nature/art/shopping/nightlife/architecture/family; best_time is one of morning/afternoon/evening/sunset/any."
+  - "Every transport entry has from, to, mode and est_minutes; mode is one of walk/subway/taxi/train/bus; est_minutes is a positive integer."
+  - "len(data.days[i].transport) == len(data.days[i].stops) for every day, and the first transport entry's \"from\" is the literal string \"Hotel\" whenever the day has at least one stop."
+  - "A day with data_coverage=\"curated\" only ever names attractions drawn from the skill's own curated database — never a fabricated landmark name."
+  - "A day with data_coverage=\"generic\" never names a specific, invented attraction — its stops come only from the fixed generic category-level template, and every such stop's notes field discloses that it is a generic suggestion, not real per-city research."
+  - "Within one destination's consecutive days in the same run, no curated stop name is repeated while unused curated stops for that city still remain (repetition is only acceptable once that city's curated list is fully exhausted, at which point the day must be data_coverage=\"generic\" instead of a repeat)."
+  - "day_allocation (explicit or computed) has exactly len(destinations) positive entries and sums to total_days; every destination gets at least 1 day."
+  - "Repeated runs of the identical input produce byte-for-byte identical stdout (no randomness, no wall-clock/timezone dependence, no network, no unordered-set/dict iteration leaking into output)."
+  - "Errors return ok=false with an error.code of BAD_INPUT, UNKNOWN_MODE, INVALID_DAY_COUNT or INTERNAL and a non-empty error.message, never a Python traceback, and exit 1. Success exits 0."
+  - "No network call and no filesystem write ever occurs (skill.json declares both permissions false); the process only reads the caller-supplied input/example file or stdin."
+
+forbidden_patterns:
+  - id: invented_curated_attraction
+    desc: "Naming a specific attraction on a data_coverage=\"curated\" day that is not present in the skill's own curated database — fabricating a landmark, temple, museum, market, etc."
+    severity: high
+  - id: invented_generic_attraction
+    desc: "Naming a specific, plausible-sounding (but not curated) attraction on a data_coverage=\"generic\" day instead of using the disclosed fixed generic template. An uncovered city's output must never look like real per-city research."
+    severity: high
+  - id: silent_coverage_mislabel
+    desc: "Marking a day data_coverage=\"curated\" when its stops actually came from the generic fallback template, or vice versa."
+    severity: high
+  - id: repeated_curated_stop
+    desc: "Repeating the exact same curated attraction on two different days of the same city visit while unused curated stops for that city still remain, instead of moving on to the next unused stop or falling back to generic once the list is truly exhausted."
+    severity: med
+  - id: transport_claims_real_routing
+    desc: "Presenting transport[].mode or est_minutes as real geocoded distance, live traffic conditions, or a transit-API result, rather than the disclosed simple heuristic (same-category -> walk 15m; Hotel leg -> taxi 20m flat; otherwise the city's documented primary_transit at a fixed duration)."
+    severity: high
+  - id: category_or_best_time_out_of_enum
+    desc: "A stop's category value outside food/culture_history/nature/art/shopping/nightlife/architecture/family, or a best_time value outside morning/afternoon/evening/sunset/any."
+    severity: high
+  - id: transport_mode_out_of_enum
+    desc: "A transport mode outside walk/subway/taxi/train/bus (e.g. inventing a 'boat'/'ferry'/'bike' mode not in the fixed set)."
+    severity: high
+  - id: day_count_mismatch
+    desc: "len(data.days) not equal to data.trip.total_days, or day numbers with gaps, duplicates, or a start other than 1."
+    severity: high
+  - id: destination_starved_of_a_day
+    desc: "Computing or accepting a day_allocation where any destination gets 0 days, instead of returning INVALID_DAY_COUNT when total_days < len(destinations)."
+    severity: high
+  - id: leaked_traceback
+    desc: "Printing a Python traceback or stack trace instead of the structured error envelope."
+    severity: high
+  - id: nondeterministic_output
+    desc: "Two runs of the identical input producing different stdout (e.g. via unsorted dict/set iteration, randomness, or a timestamp)."
+    severity: med
+  - id: network_or_filesystem_write
+    desc: "Making a network call or writing to the filesystem. skill.json declares both permissions.network and permissions.filesystem_write as false."
+    severity: med
+  - id: silent_pace_or_focus_fallback
+    desc: "Silently accepting an unrecognized pace, focus entry, or mode value instead of returning BAD_INPUT/UNKNOWN_MODE."
+    severity: med
+  - id: wrong_exit_code
+    desc: "Exiting 0 on error or exiting non-zero on success."
+    severity: med
+
+mandated_defaults:
+  - "pace defaults to \"balanced\" (4 stops/day) when omitted; relaxed=3 stops/day, packed=6 stops/day. These are documented, intentional constants, not arbitrary."
+  - "focus defaults to an empty list when omitted — no reprioritization; the curated database's own stop order is used unchanged."
+  - "day_allocation, when not explicitly supplied, splits total_days as evenly as possible across destinations (base, remainder = divmod(total_days, n)), with the remainder day(s) going to the first-listed destination(s) in order. This is a documented, fully-specified rule, not an omission of a smarter algorithm."
+  - "The Hotel-to-first-stop transport leg always defaults to mode=\"taxi\" at a flat 20 minutes — a deliberate, documented simplification because the traveler's actual lodging location is never known to this offline skill."
+  - "Consecutive stops sharing the same category default to mode=\"walk\" at 15 minutes (assumes thematically clustered sights tend to be geographically close); this is a heuristic proxy for proximity, not a distance calculation."
+  - "MAX_TOTAL_DAYS=60 and MAX_DESTINATIONS=15 are intentional input caps, not missing features."
+  - "31 curated cities across 6 regions/continents are documented in SKILL.md's 'City coverage' table; any other city name is INTENDED graceful degradation to data_coverage=\"generic\", not a bug or missing feature. Judges should not penalize an uncovered city for lacking real attraction names — they should verify it correctly discloses data_coverage=\"generic\" instead of inventing one."
+  - "A curated city whose unique curated stops are fully used by earlier days of the same visit correctly falling back to data_coverage=\"generic\" for the remaining day(s) is intended behavior, not a bug — it is the documented alternative to repeating a stop or fabricating a new one."
+
+banned_tools: []

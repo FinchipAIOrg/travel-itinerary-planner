@@ -1,0 +1,93 @@
+{
+  "name": "travel-itinerary-planner",
+  "version": "0.1.0",
+  "description": "A callable Skill that builds a deterministic, offline, zero-key day-by-day travel itinerary. Given one or more destination cities, a total trip length, an optional pace (relaxed/balanced/packed) and optional focus areas (food, culture_history, nature, art, shopping, nightlife, architecture, family), it splits the days across destinations, selects real curated attractions for each day from a hand-built database of 31 major world cities, and adds a simple documented in-city transport heuristic (walk/subway/taxi/train/bus + an estimated minutes figure) between consecutive stops. A city that is NOT in the curated database never gets an invented attraction: its days are returned with data_coverage='generic' and only category-level generic suggestions, each disclosed as such in its notes field. The transport figures are a planning heuristic only — there is no geocoding, distance calculation, or live transit/routing API involved.",
+  "entrypoint": "travel_itinerary_planner.py",
+  "runtime": {
+    "type": "python",
+    "python": ">=3.9",
+    "command": "python3 travel_itinerary_planner.py",
+    "dependencies": "requirements.txt"
+  },
+  "permissions": {
+    "network": false,
+    "filesystem_write": false,
+    "environment_variables": []
+  },
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": ["plan"]
+      },
+      "destinations": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "maxItems": 15,
+        "description": "Required. One or more city names, as 'City' or 'City, Country' (e.g. 'Kyoto, Japan'). Only the part before the first comma is used to match the curated database; the rest is an ignored, informational hint. A city not found in the curated database (see SKILL.md 'City coverage') degrades gracefully to data_coverage='generic' rather than an error."
+      },
+      "total_days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60,
+        "description": "Required. Total trip length in days. Must be >= len(destinations) so every destination gets at least 1 day; otherwise INVALID_DAY_COUNT."
+      },
+      "pace": {
+        "type": "string",
+        "enum": ["relaxed", "balanced", "packed"],
+        "description": "Optional, default 'balanced'. Controls stops offered per day before focus-prioritization: relaxed=3 (fewer stops, more buffer/rest time), balanced=4, packed=6 (as many curated sights as reasonably fit)."
+      },
+      "focus": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["food", "culture_history", "nature", "art", "shopping", "nightlife", "architecture", "family"]
+        },
+        "description": "Optional, default []. A subset of the fixed focus enum. When a city has more curated stops than the day's stop budget, stops whose category is in 'focus' are prioritized first (in curated-database order), then all remaining categories. An empty/omitted focus leaves the curated database's own order unchanged."
+      },
+      "day_allocation": {
+        "type": "array",
+        "items": { "type": "integer", "minimum": 1 },
+        "description": "Optional explicit per-destination day count, same length as 'destinations', must sum to total_days. When omitted, total_days is split as evenly as possible across destinations with any remainder day(s) going to the first-listed destination(s)."
+      }
+    },
+    "required": ["mode", "destinations", "total_days"]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": { "type": "boolean" },
+      "skill": { "type": "string" },
+      "version": { "type": "string" },
+      "mode": { "type": "string" },
+      "data": {
+        "type": "object",
+        "properties": {
+          "trip": { "type": "object" },
+          "days": { "type": "array" },
+          "notes": { "type": "string" },
+          "summary": { "type": "object" }
+        }
+      },
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "required": ["ok", "skill", "version"]
+  },
+  "compliance_notes": [
+    "FULLY OFFLINE, ZERO-KEY: permissions.network=false, permissions.filesystem_write=false. The Skill never makes a network call and never writes to disk; it only reads the caller-supplied input/example file (or stdin) and prints one JSON object to stdout.",
+    "GROUNDING: every attraction named on a data_coverage='curated' day is a real, well-known, stable landmark taken verbatim from the Skill's own hand-built CITY_DB (31 major world cities across 6 continents/regions — see SKILL.md 'City coverage'). The Skill never invents a fictional attraction. A city not present in CITY_DB (matched on the part of the destination string before the first comma) is never guessed at: its days are returned with data_coverage='generic' and only category-level generic suggestions (e.g. 'Historic center / old town'), each carrying a notes field that discloses it is a generic fallback, not real per-city research.",
+    "CURATED-STOP EXHAUSTION: if a curated city's unique curated stops are fully used up by earlier days of the same visit (a long stay at 'packed' pace, for example), the remaining day(s) for that city ALSO fall back to data_coverage='generic' rather than repeating an already-shown stop or fabricating a new one.",
+    "TRANSPORT IS A DISCLOSED HEURISTIC, NOT REAL ROUTING: data.days[].transport['mode','est_minutes'] come from a small, fully documented rule (same-category consecutive stops -> walk, 15 min; the day's first leg from an unspecified 'Hotel' -> taxi, 20 min flat; any other transition -> the city's single documented dominant local-transit mode at a fixed estimated duration). There is no geocoding, no real distance calculation, and no live transit/routing API behind any of it — this is stated in SKILL.md, README.md and in every response's data.notes.",
+    "FIXED ENUMS: category values are always one of food/culture_history/nature/art/shopping/nightlife/architecture/family; best_time is always one of morning/afternoon/evening/sunset/any; transport.mode is always one of walk/subway/taxi/train/bus. These are published, versioned enums two sibling Skills (travel-shotlist-planner, travel-caption-writer) consume directly from data.days.",
+    "DETERMINISM: no randomness, no wall-clock dependence, no network, no filesystem writes, no locale/timezone dependence. Identical input always produces byte-for-byte identical stdout.",
+    "Errors return ok=false with error.code one of BAD_INPUT, UNKNOWN_MODE, INVALID_DAY_COUNT or INTERNAL and a human-readable error.message. A Python traceback is never printed; the process exits 0 on success and 1 on any error."
+  ]
+}
